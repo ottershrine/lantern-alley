@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>1992 Raycaster → 2026 Rainy Lantern Alley | @ottershrine</title>
+  <meta name="description" content="0 3D meshes, 0 3D engine — a flat 16x16 grid of numbers turned into a rainy lantern alley with a 1992 Wolfenstein-style WebGL2 raycaster + 3 shader tricks." />
+  <meta property="og:title" content="1992 Raycaster → 2026 Rainy Lantern Alley (Live WebGL2 Toy)" />
+  <meta property="og:description" content="Click any number in the 16x16 grid to edit the rainy alley live, and toggle Night Fog, Puddle Reflections, and Lanterns & Rain." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://ottershrine.github.io/lantern-alley/preview.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:creator" content="@ottershrine" />
+  <meta name="twitter:title" content="1992 Raycaster → 2026 Rainy Lantern Alley" />
+  <meta name="twitter:description" content="0 3D meshes, 0 3D engine — edit a flat 16x16 grid of numbers live in WebGL2." />
+  <meta name="twitter:image" content="https://ottershrine.github.io/lantern-alley/preview.jpg" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #06080f;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      color: #f4f6fb;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #stage {
+      position: relative;
+      width: 100vw; height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #frame-wrap {
+      position: relative;
+      width: 100vw; height: 100vh;
+      background: #06080f;
+      overflow: hidden;
+    }
+    body.headless #frame-wrap {
+      width: 1080px; height: 1350px;
+      max-width: none; max-height: none;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%; height: 100%;
+      display: block;
+    }
+
+    /* Interactive Chrome (Hidden in Headless Render Mode) */
+    #top-hud {
+      position: absolute;
+      top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    body.headless #top-hud, body.headless #controls-bar, body.headless #mini-grid-wrap { display: none !important; }
+
+    .brand-pill {
+      pointer-events: auto;
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(8, 12, 22, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12px; font-weight: 600;
+      color: #e2e8f0;
+      text-decoration: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .brand-pill:hover { border-color: rgba(251, 191, 36, 0.65); color: #fde68a; }
+    .brand-pill .accent { color: #fde68a; }
+
+    #controls-bar {
+      position: absolute;
+      left: 14px; bottom: 14px;
+      display: flex; flex-direction: column; gap: 8px;
+      pointer-events: none;
+      z-index: 20;
+      max-width: calc(100vw - 260px);
+    }
+    .toggle-row {
+      display: flex; flex-wrap: wrap; gap: 7px;
+      pointer-events: auto;
+    }
+    .toggle-btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(8, 12, 22, 0.80);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #cbd5e1;
+      padding: 8px 13px;
+      border-radius: 999px;
+      font-size: 12.5px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .toggle-btn:hover { border-color: rgba(255, 255, 255, 0.42); }
+    .toggle-btn .box {
+      width: 15px; height: 15px;
+      border-radius: 4px;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; line-height: 1;
+    }
+    .toggle-btn.active {
+      background: rgba(245, 166, 56, 0.22);
+      border-color: rgba(251, 191, 36, 0.72);
+      color: #fef3c7;
+    }
+    .toggle-btn.active .box {
+      background: #fbbf24;
+      border-color: #fbbf24;
+      color: #090d16;
+      font-weight: 800;
+    }
+    .hint-pill {
+      display: inline-block; align-self: flex-start;
+      background: rgba(8, 12, 22, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11px; color: #94a3b8;
+    }
+
+    /* Clickable 16x16 Numbered Mini-Grid in Corner (Interactive Mode) */
+    #mini-grid-wrap {
+      position: absolute;
+      right: 14px; bottom: 14px;
+      background: rgba(7, 10, 18, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(103, 232, 249, 0.35);
+      border-radius: 14px;
+      padding: 9px;
+      z-index: 25;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    #mini-grid-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;
+      color: #67e8f9;
+    }
+    #mini-grid-head span.sub { color: #94a3b8; font-weight: 500; letter-spacing: 0; }
+    #mini-grid-canvas {
+      position: static;
+      width: 208px; height: 208px;
+      cursor: crosshair;
+      border-radius: 6px;
+      display: block;
+    }
+    @media (max-width: 640px) {
+      #mini-grid-canvas { width: 152px; height: 152px; }
+      #controls-bar { max-width: calc(100vw - 186px); }
+      .toggle-btn { padding: 6px 10px; font-size: 11px; }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="frame-wrap">
+      <canvas id="gl-canvas" width="1080" height="1350"></canvas>
+      <canvas id="hud-canvas" width="1080" height="1350"></canvas>
+
+      <div id="top-hud">
+        <a class="brand-pill" href="https://ottershrine.github.io/" target="_blank" rel="noopener">← All Labs</a>
+        <a class="brand-pill" href="https://x.com/ottershrine" target="_blank" rel="noopener">Built by <span class="accent">@ottershrine</span></a>
+      </div>
+
+      <div id="controls-bar">
+        <div class="toggle-row">
+          <button class="toggle-btn active" id="btn-fog"><span class="box">✓</span>Night Fog</button>
+          <button class="toggle-btn active" id="btn-puddles"><span class="box">✓</span>Puddle Reflections</button>
+          <button class="toggle-btn active" id="btn-lights"><span class="box">✓</span>Lanterns &amp; Rain</button>
+          <button class="toggle-btn" id="btn-auto"><span class="box"></span>Auto Glide</button>
+        </div>
+        <div class="hint-pill">WASD move · Drag to look · Click any number in the 16×16 grid to edit walls live</div>
+      </div>
+
+      <div id="mini-grid-wrap">
+        <div id="mini-grid-head">
+          <span>16×16 GRID</span>
+          <span class="sub">click cell: 0→5</span>
+        </div>
+        <canvas id="mini-grid-canvas" width="256" height="256"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const IS_HEADLESS = params.get('headless') === '1';
+    if (IS_HEADLESS) document.body.classList.add('headless');
+
+    const WIDTH = IS_HEADLESS ? 1080 : Math.min(1440, window.innerWidth * (window.devicePixelRatio || 1));
+    const HEIGHT = IS_HEADLESS ? 1350 : Math.min(1440, window.innerHeight * (window.devicePixelRatio || 1));
+    const LOOP_DUR = 12.0;
+
+    const glCanvas = document.getElementById('gl-canvas');
+    const hudCanvas = document.getElementById('hud-canvas');
+    let curW = IS_HEADLESS ? 1080 : Math.round(WIDTH);
+    let curH = IS_HEADLESS ? 1350 : Math.round(HEIGHT);
+    glCanvas.width = curW;
+    glCanvas.height = curH;
+    hudCanvas.width = curW;
+    hudCanvas.height = curH;
+
+    const hudCtx = hudCanvas.getContext('2d');
+    const gl = glCanvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+
+    if (!gl) {
+      window.__ERROR__ = 'WebGL2 context unavailable';
+      return;
+    }
+
+    // =========================================================================
+    // 1. SHARED 16x16 TOKYO/KYOTO BACK-ALLEY GRID (LITERAL NUMBERS 0..5)
+    //    Designed as a deep, iconic straight back-alley corridor along y = 3.5
+    //    with a 4-tile repeating architectural rhythm along rows 1 & 5 so the
+    //    camera glides dead-straight forward with zero dizzy spinning!
+    //    0 = walkable cobblestone alley
+    //    1 = cedar timber wall (yakisugi)
+    //    2 = glowing shoji window storefront
+    //    3 = vermilion torii shrine pillar
+    //    4 = mossy stone shrine wall
+    //    5 = indigo noren shopfront curtain
+    // =========================================================================
+    const MAP_SIZE = 16;
+    const TILE_NAMES = {
+      0: 'alley',
+      1: 'cedar',
+      2: 'shoji',
+      3: 'torii',
+      4: 'stone',
+      5: 'noren',
+    };
+    const TILE_COLORS = {
+      0: '#0d1322',
+      1: '#2e2524',
+      2: '#e29834',
+      3: '#d93822',
+      4: '#3b4c58',
+      5: '#25447c',
+    };
+    const TILE_TEXT_COLORS = {
+      0: 'rgba(148, 163, 184, 0.36)',
+      1: '#d6ccc2',
+      2: '#1a1106',
+      3: '#fff5f5',
+      4: '#d8e4ec',
+      5: '#dbeafe',
+    };
+
+    const BASE_MAP = [
+      //0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+      1,4,2,3,5,1,2,3,5,1,2,3,5,1,4,1, // row 0
+      4,1,2,3,5,1,2,3,5,1,2,3,5,1,2,3, // row 1 (north alley facade — 4-tile rhythm!)
+      2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2, // row 2 (walkable lane)
+      3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3, // row 3 (center alley vanishing corridor -> far torii!)
+      5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2, // row 4 (walkable lane)
+      1,5,1,2,3,5,1,2,3,5,1,2,3,5,4,1, // row 5 (south alley facade — staggered 4-tile rhythm!)
+      2,0,0,0,0,4,0,0,0,0,4,0,0,0,0,4, // row 6 (side cross-alley)
+      3,0,2,1,0,0,0,3,2,0,0,0,1,2,0,3, // row 7
+      3,0,4,5,0,0,0,2,3,0,0,0,5,4,0,3, // row 8
+      2,0,0,0,0,4,0,0,0,0,4,0,0,0,0,4, // row 9
+      1,5,1,2,3,5,1,2,3,5,1,2,3,5,4,1, // row 10
+      5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2, // row 11 (lower alley)
+      3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3, // row 12
+      2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2, // row 13
+      4,1,2,3,5,1,2,3,5,1,2,3,5,1,2,3, // row 14
+      1,4,2,3,5,1,2,3,5,1,2,3,5,1,4,1, // row 15
+    ];
+    const mapData = new Uint8Array(BASE_MAP);
+
+    // 8 hanging paper lanterns tucked cleanly along north & south eaves of the main alley
+    // [x, y, hueMix (0=warm amber, 1=crimson-vermilion), phase]
+    const LANTERNS = [
+      [5.50, 2.24, 0.12, 0.0],
+      [7.50, 4.76, 0.85, 1.3],
+      [9.50, 2.24, 0.14, 2.4],
+      [11.50, 4.76, 0.82, 0.8],
+      [13.50, 2.24, 0.16, 1.9],
+      [14.35, 3.50, 0.88, 3.1], // shrine gate centerpiece lantern at far vanishing point!
+      [6.50, 12.24, 0.15, 2.0],
+      [10.50, 12.76, 0.80, 3.5],
+    ];
+
+    // Signature @ottershrine living detail: tiny otter sheltering under the right shoji eave!
+    // Placed at (10.15, 4.62) so it sits cleanly inside the frame during Beat 3 & Beat 4
+    const OTTER_POS = [10.15, 4.62];
+    // Subtle warm steam plume rising from a street grate beside the left shoji storefront
+    const STEAM_POS = [8.65, 2.38];
+
+    const mapTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, mapTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    function uploadMapTexture() {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, mapTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAP_SIZE, MAP_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, mapData);
+    }
+    uploadMapTexture();
+
+    // =========================================================================
+    // 2. WEBGL2 PURE 2.5D DDA RAYCASTER SHADER (0 3D MESHES, ZERO EXTRA RAYS)
+    // =========================================================================
+    const VS_SRC = `#version 300 es
+    const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    out vec2 vUv;
+    void main() {
+      gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0);
+      vUv = POS[gl_VertexID] * 0.5 + 0.5;
+    }`;
+
+    const FS_SRC = `#version 300 es
+    precision highp float;
+
+    in vec2 vUv;
+    out vec4 fragColor;
+
+    uniform sampler2D uMap;
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform vec2 uCamPos;
+    uniform vec2 uCamDir;
+    uniform vec2 uCamPlane;
+    uniform float uCamPitch;
+    uniform float uFog;
+    uniform float uPuddles;
+    uniform float uLightsRain;
+    uniform float uRawSplitX;
+    uniform float uSplitBottom;
+    uniform float uHeroRayU;
+    uniform vec4 uLanterns[8];
+    uniform vec2 uOtterPos;
+    uniform vec2 uSteamPos;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise2D(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash12(i + vec2(0.0, 0.0)), hash12(i + vec2(1.0, 0.0)), u.x),
+        mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise2D(p);
+        p = p * 2.03 + vec2(17.1, 31.7);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    int sampleMap(ivec2 cell) {
+      if (cell.x < 0 || cell.y < 0 || cell.x >= 16 || cell.y >= 16) return 1;
+      return int(floor(texelFetch(uMap, cell, 0).r * 255.0 + 0.5));
+    }
+
+    void evalWallMaterial(int tileId, vec2 wuv, float side, float t, float wetAmt, out vec3 albedo, out vec3 emissive, out float gloss) {
+      albedo = vec3(0.18, 0.17, 0.19);
+      emissive = vec3(0.0);
+      gloss = 0.18;
+
+      float u = fract(wuv.x);
+      float v = clamp(wuv.y, 0.0, 1.0);
+      float streak = smoothstep(0.62, 0.96, noise2D(vec2(u * 26.0, v * 3.5 - t * 0.45))) * wetAmt;
+      bool isEave = v < 0.11;
+      bool isPlinth = v > 0.87;
+
+      if (tileId == 1) {
+        float plank = floor(u * 10.0);
+        float px = fract(u * 10.0);
+        float seam = smoothstep(0.0, 0.09, px) * smoothstep(1.0, 0.91, px);
+        float grain = noise2D(vec2(u * 18.0 + plank * 3.7, v * 14.0));
+        vec3 wood = mix(vec3(0.12, 0.09, 0.08), vec3(0.24, 0.17, 0.14), grain * 0.8 + 0.2);
+        wood *= (0.55 + 0.45 * seam);
+        float beam = smoothstep(0.025, 0.008, abs(v - 0.24)) + smoothstep(0.025, 0.008, abs(v - 0.62));
+        wood = mix(wood, vec3(0.09, 0.07, 0.07), clamp(beam, 0.0, 1.0));
+        if (v > 0.13 && v < 0.22 && u > 0.16 && u < 0.84) {
+          float gx = abs(fract(u * 12.0) - 0.5);
+          if (gx < 0.36) {
+            wood = vec3(0.42, 0.28, 0.14);
+            emissive = vec3(0.85, 0.46, 0.14) * (0.45 + 0.55 * wetAmt);
+          }
+        }
+        albedo = wood;
+        gloss = 0.28 + streak * 0.45;
+      } else if (tileId == 2) {
+        float border = step(0.07, u) * step(u, 0.93) * step(0.14, v) * step(v, 0.84);
+        float latX = smoothstep(0.045, 0.075, abs(fract(u * 5.0) - 0.5));
+        float latY = smoothstep(0.035, 0.065, abs(fract((v - 0.14) / 0.70 * 6.0) - 0.5));
+        float isPaper = border * latX * latY;
+        float warmGrad = 1.0 - length((vec2(u, v) - vec2(0.5, 0.54)) * vec2(1.2, 1.5));
+        warmGrad = clamp(warmGrad, 0.18, 1.0);
+        // Subtle warm indoor silhouette gently swaying behind shoji paper
+        float swaySil = sin(t * 0.8) * 0.04;
+        float indoorSil = smoothstep(0.48, 0.64, fbm(vec2((u + swaySil) * 5.0 + 1.4, v * 4.5)));
+        vec3 paper = mix(vec3(0.88, 0.50, 0.16), vec3(1.0, 0.84, 0.50), warmGrad);
+        paper *= (0.80 + 0.20 * (1.0 - indoorSil));
+        vec3 frame = vec3(0.11, 0.08, 0.07);
+        albedo = mix(frame, paper, isPaper);
+        emissive = paper * isPaper * (0.76 + 0.72 * wetAmt);
+        gloss = mix(0.32, 0.12, isPaper) + streak * 0.35;
+      } else if (tileId == 3) {
+        float colMask = smoothstep(0.10, 0.13, u) * smoothstep(0.90, 0.87, u);
+        float cyl = 1.0 - pow(abs(u - 0.5) * 2.1, 2.0);
+        vec3 vermilion = mix(vec3(0.58, 0.11, 0.07), vec3(0.92, 0.24, 0.12), clamp(cyl, 0.0, 1.0));
+        vec3 recess = vec3(0.11, 0.08, 0.09);
+        albedo = mix(recess, vermilion, colMask);
+        if (v < 0.15) albedo = vec3(0.08, 0.07, 0.08);
+        else if (v > 0.15 && v < 0.205 && colMask > 0.5) {
+          albedo = vec3(0.86, 0.68, 0.26);
+          emissive = vec3(0.24, 0.16, 0.04) * wetAmt;
+        }
+        if (v > 0.24 && v < 0.44 && abs(u - 0.5) < 0.14) {
+          albedo = vec3(0.10, 0.08, 0.08);
+          float stroke = smoothstep(0.52, 0.72, noise2D(vec2(u * 30.0, v * 28.0)));
+          emissive = vec3(0.95, 0.72, 0.25) * stroke * (0.35 + 0.45 * wetAmt);
+        }
+        gloss = 0.55 + streak * 0.35;
+      } else if (tileId == 4) {
+        float row = floor(v * 7.0);
+        float stU = fract(u * 3.0 + mod(row, 2.0) * 0.5);
+        float stV = fract(v * 7.0);
+        float mortar = smoothstep(0.0, 0.07, stU) * smoothstep(1.0, 0.93, stU) *
+                       smoothstep(0.0, 0.09, stV) * smoothstep(1.0, 0.91, stV);
+        float n = fbm(vec2(u * 12.0 + row, v * 12.0));
+        vec3 stone = mix(vec3(0.18, 0.20, 0.23), vec3(0.32, 0.34, 0.37), n);
+        float moss = smoothstep(0.56, 0.78, fbm(vec2(u * 7.5 + 3.2, v * 8.5))) * smoothstep(0.25, 0.85, v);
+        stone = mix(stone, vec3(0.12, 0.27, 0.15), moss * 0.65);
+        albedo = mix(vec3(0.07, 0.08, 0.09), stone, mortar);
+        vec2 nicheD = (vec2(u, v) - vec2(0.5, 0.52)) * vec2(1.0, 0.72);
+        if (length(nicheD) < 0.13) {
+          float glow = 1.0 - length(nicheD) / 0.13;
+          albedo = vec3(0.26, 0.16, 0.10);
+          emissive = vec3(1.0, 0.58, 0.18) * pow(glow, 1.3) * (0.65 + 0.75 * wetAmt);
+        }
+        gloss = 0.36 + streak * 0.4;
+      } else {
+        if (v < 0.52) {
+          float wave = sin(t * 2.4 + u * 9.0) * 0.012 * v;
+          float panelU = fract((u + wave) * 3.0);
+          float slit = smoothstep(0.03, 0.06, panelU) * smoothstep(0.97, 0.94, panelU);
+          float cloth = noise2D(vec2(u * 20.0, v * 18.0));
+          vec3 indigo = mix(vec3(0.08, 0.14, 0.28), vec3(0.15, 0.25, 0.46), cloth * 0.6 + 0.4);
+          float crest = abs(length((vec2(panelU, (v - 0.12) / 0.40) - vec2(0.5, 0.54)) * vec2(1.0, 1.25)) - 0.18);
+          indigo = mix(indigo, vec3(0.86, 0.88, 0.92), smoothstep(0.045, 0.02, crest) * 0.85);
+          albedo = mix(vec3(0.28, 0.16, 0.08), indigo, slit);
+          emissive = mix(vec3(0.65, 0.36, 0.10) * (0.35 + 0.45 * wetAmt), vec3(0.0), slit);
+        } else {
+          float doorGlow = smoothstep(0.92, 0.45, v) * smoothstep(0.06, 0.24, u) * smoothstep(0.94, 0.76, u);
+          albedo = mix(vec3(0.14, 0.10, 0.08), vec3(0.56, 0.34, 0.16), doorGlow);
+          emissive = vec3(0.92, 0.52, 0.16) * doorGlow * (0.55 + 0.65 * wetAmt);
+        }
+        gloss = 0.22 + streak * 0.35;
+      }
+
+      if (isEave) {
+        float tileRidge = 0.75 + 0.25 * sin(u * 38.0);
+        albedo = vec3(0.09, 0.10, 0.13) * tileRidge;
+        emissive *= 0.0;
+        gloss = 0.45;
+      } else if (isPlinth) {
+        float sn = noise2D(vec2(u * 14.0, v * 20.0));
+        albedo = mix(vec3(0.13, 0.14, 0.16), vec3(0.22, 0.24, 0.26), sn);
+        emissive *= 0.0;
+        gloss = 0.50;
+      }
+
+      float sideShade = mix(1.0, 0.72, side);
+      albedo *= sideShade;
+      albedo *= mix(1.0, 0.76, wetAmt);
+    }
+
+    // 2D World-Space Warm Lantern Spill onto nearby walls & dry cobblestones
+    vec3 evalLanternLight(vec2 worldPos, float lightAmt) {
+      if (lightAmt <= 0.001) return vec3(0.0);
+      vec3 sum = vec3(0.0);
+      for (int i = 0; i < 8; i++) {
+        vec4 L = uLanterns[i];
+        vec2 diff = worldPos - L.xy;
+        float d2 = dot(diff, diff);
+        float flick = 0.93 + 0.07 * sin(uTime * 5.2 + L.w * 2.7);
+        // Stronger localized spill near each lantern so walls visibly warm up beside lanterns
+        float atten = exp(-d2 * 0.42) * 1.45 + 0.35 / (0.45 + d2 * 0.75);
+        vec3 col = mix(vec3(1.0, 0.60, 0.20), vec3(1.0, 0.32, 0.12), L.z);
+        sum += col * atten * flick;
+      }
+      return sum * lightAmt;
+    }
+
+    // Z-buffered swaying paper lantern sprites
+    vec4 evalLanternsAt(vec2 screenUv, float maxWallDist, float horizonY, float projScale, float t, float lightAmt, bool isRefl) {
+      vec3 accumCol = vec3(0.0);
+      float accumAlpha = 0.0;
+      float invDet = 1.0 / (uCamPlane.x * uCamDir.y - uCamDir.x * uCamPlane.y);
+
+      for (int i = 0; i < 8; i++) {
+        vec4 L = uLanterns[i];
+        vec2 rel = L.xy - uCamPos;
+        float tx = invDet * (uCamDir.y * rel.x - uCamDir.x * rel.y);
+        float ty = invDet * (-uCamPlane.y * rel.x + uCamPlane.x * rel.y);
+
+        if (ty <= 0.72 || ty >= maxWallDist + 0.06) continue;
+        float nearFade = smoothstep(0.72, 1.50, ty);
+
+        float sx = 0.5 * (1.0 + tx / ty) + sin(t * 2.1 + L.w) * 0.011 / ty;
+        float sprH = min(0.22, (0.32 * projScale) / ty);
+        float sprW = sprH * 0.52 * (uRes.y / uRes.x);
+        float cy = horizonY + (0.27 * projScale) / ty;
+
+        vec2 d = vec2((screenUv.x - sx) / sprW, (screenUv.y - cy) / sprH);
+        float dist2 = dot(d, d);
+
+        if (lightAmt > 0.001 && dist2 < 9.5) {
+          float halo = exp(-dist2 * 0.90) * 0.60 * lightAmt * nearFade / (0.45 + ty * 0.32);
+          vec3 haloCol = mix(vec3(1.0, 0.60, 0.18), vec3(1.0, 0.32, 0.12), L.z);
+          accumCol += haloCol * halo * (isRefl ? 0.82 : 1.0);
+        }
+
+        vec2 capD = vec2(d.x * 1.15, d.y * 0.92);
+        if (length(capD) < 0.56) {
+          float bodyA = smoothstep(0.56, 0.48, length(capD)) * nearFade;
+          float rib = 0.86 + 0.14 * sin(d.y * 30.0);
+          float core = clamp(1.0 - length(capD) * 1.35, 0.0, 1.0);
+          vec3 baseCol = mix(vec3(1.0, 0.64, 0.18), vec3(0.98, 0.28, 0.14), L.z);
+          vec3 paperCol = mix(baseCol * 0.85, vec3(1.0, 0.96, 0.80), pow(core, 1.6)) * rib;
+          if (abs(d.y) > 0.45) paperCol = vec3(0.08, 0.06, 0.06);
+          float lum = mix(1.0, 1.82, lightAmt);
+          accumCol = mix(accumCol, paperCol * lum, bodyA);
+          accumAlpha = max(accumAlpha, bodyA);
+        }
+        if (!isRefl && abs(d.x) < 0.05 && d.y > 0.45 && d.y < 1.35) {
+          accumCol = mix(accumCol, vec3(0.07, 0.06, 0.07), 0.85 * nearFade);
+          accumAlpha = max(accumAlpha, 0.85 * nearFade);
+        }
+      }
+      return vec4(accumCol, accumAlpha);
+    }
+
+    // Signature @ottershrine Living Detail:
+    // Tiny sheltering otter silhouette under the right eave (80% stillness + warm blink + tail flick)
+    // + soft rising steam plume from the left street grate!
+    vec4 evalLivingDetails(vec2 screenUv, float maxWallDist, float horizonY, float projScale, float t, float lightAmt, float fogAmt) {
+      vec3 outCol = vec3(0.0);
+      float outA = 0.0;
+      float invDet = 1.0 / (uCamPlane.x * uCamDir.y - uCamDir.x * uCamPlane.y);
+
+      // 1. Sheltering Otter Silhouette (sitting on the cobblestone plinth)
+      {
+        vec2 rel = uOtterPos - uCamPos;
+        float tx = invDet * (uCamDir.y * rel.x - uCamDir.x * rel.y);
+        float ty = invDet * (-uCamPlane.y * rel.x + uCamPlane.x * rel.y);
+        if (ty > 0.8 && ty < maxWallDist + 0.05) {
+          float sx = 0.5 * (1.0 + tx / ty);
+          float sprH = min(0.20, (0.28 * projScale) / ty);
+          float sprW = sprH * 0.95 * (uRes.y / uRes.x);
+          // Rests cleanly on the floor near wallBot
+          float cy = horizonY - (0.31 * projScale) / ty;
+          vec2 p = vec2((screenUv.x - sx) / sprW, (screenUv.y - cy) / sprH);
+
+          if (abs(p.x) < 0.95 && abs(p.y) < 0.95) {
+            // Cute seated otter silhouette: plump body + round head + two tiny ears + flicking tail
+            float body = length((p - vec2(0.0, -0.14)) * vec2(1.45, 1.05)) - 0.34;
+            float head = length((p - vec2(-0.04, 0.22)) * vec2(1.15, 1.25)) - 0.21;
+            float earL = length((p - vec2(-0.19, 0.35)) * vec2(1.2, 1.2)) - 0.065;
+            float earR = length((p - vec2(0.11, 0.35)) * vec2(1.2, 1.2)) - 0.065;
+            // Subtle tail flick on 80% stillness cycle
+            float flickPhase = fract(t * 0.35);
+            float tailWag = (flickPhase > 0.78) ? sin((flickPhase - 0.78) / 0.22 * 6.283) * 0.08 : 0.0;
+            vec2 tp = p - vec2(0.24, -0.34 + tailWag * 0.4);
+            float tail = length(vec2(tp.x * 0.85, (tp.y - tp.x * 0.35 - tailWag) * 2.4)) - 0.16;
+
+            float d = min(min(body, head), min(min(earL, earR), tail));
+            if (d < 0.035) {
+              float alpha = smoothstep(0.02, -0.015, d);
+              // Warm rim-light edge from the shoji doorway behind the otter
+              float rim = smoothstep(-0.045, 0.01, d) * (0.45 + 0.55 * lightAmt);
+              vec3 furCol = vec3(0.065, 0.055, 0.065) + vec3(0.88, 0.52, 0.18) * rim * 0.68;
+
+              // Warm blinking eyes (blinks briefly once every ~3.4s)
+              float blinkCycle = fract(t * 0.29 + 0.15);
+              float eyeOpen = (blinkCycle > 0.93) ? 0.12 : 1.0;
+              float eyeL = length((p - vec2(-0.11, 0.23)) * vec2(1.0, 1.0 / eyeOpen));
+              float eyeR = length((p - vec2(0.03, 0.23)) * vec2(1.0, 1.0 / eyeOpen));
+              float eyes = smoothstep(0.036, 0.016, min(eyeL, eyeR));
+              furCol = mix(furCol, vec3(1.0, 0.84, 0.44) * (0.75 + 0.5 * lightAmt), eyes);
+
+              float fFactor = exp(-ty * 0.20);
+              furCol = mix(vec3(0.032, 0.048, 0.088), furCol, mix(1.0, fFactor, fogAmt));
+              outCol = mix(outCol, furCol, alpha);
+              outA = max(outA, alpha);
+            }
+          }
+        }
+      }
+
+      // 2. Soft Rising Steam Plume from street vent beside shoji window
+      if (lightAmt > 0.05) {
+        vec2 rel = uSteamPos - uCamPos;
+        float tx = invDet * (uCamDir.y * rel.x - uCamDir.x * rel.y);
+        float ty = invDet * (-uCamPlane.y * rel.x + uCamPlane.x * rel.y);
+        if (ty > 0.8 && ty < maxWallDist + 0.05) {
+          float sx = 0.5 * (1.0 + tx / ty);
+          float sprH = min(0.36, (0.55 * projScale) / ty);
+          float sprW = sprH * 0.48 * (uRes.y / uRes.x);
+          float cy = horizonY - (0.14 * projScale) / ty;
+          vec2 p = vec2((screenUv.x - sx) / sprW, (screenUv.y - cy) / sprH);
+          if (abs(p.x) < 1.0 && p.y > -0.6 && p.y < 1.2) {
+            float puff = fbm(vec2(p.x * 2.8 + sin(p.y * 3.0 - t * 1.4) * 0.35, p.y * 2.6 - t * 1.15));
+            float env = smoothstep(0.85, 0.05, abs(p.x)) * smoothstep(-0.55, 0.0, p.y) * smoothstep(1.15, 0.15, p.y);
+            float steamA = smoothstep(0.38, 0.78, puff) * env * 0.32 * lightAmt * exp(-ty * 0.18);
+            vec3 steamCol = vec3(0.82, 0.72, 0.62);
+            outCol += steamCol * steamA;
+          }
+        }
+      }
+
+      return vec4(outCol, outA);
+    }
+
+    // Painted Parallax Tokyo/Kyoto Back-Alley Skyline on the Sky Strip (Zero Extra Rays!)
+    vec3 evalParallaxSky(float angle, float skyT, float t, float fogAmt, float lightAmt) {
+      vec3 rawSky = mix(vec3(0.18, 0.21, 0.27), vec3(0.11, 0.13, 0.19), skyT);
+
+      // Seamless periodic moonlit rain clouds
+      vec2 skyDir = vec2(cos(angle), sin(angle));
+      float clouds = fbm(skyDir * 2.1 + vec2(t * 0.035, skyT * 3.4));
+      vec3 nightSky = mix(vec3(0.062, 0.095, 0.185), vec3(0.015, 0.022, 0.052), pow(skyT, 0.72));
+      nightSky += vec3(0.08, 0.115, 0.20) * smoothstep(0.42, 0.82, clouds) * (1.0 - skyT * 0.45);
+      // Warm distant alley/city horizon haze glow
+      nightSky += vec3(0.18, 0.095, 0.045) * exp(-skyT * 3.6) * (0.35 + 0.65 * lightAmt);
+
+      // Layer 1 (far): Stepped distant city skyline + faint pagoda/tower spire right down the alley!
+      float angWrap = mod(angle + 3.14159, 6.28318) - 3.14159;
+      float farBldg = 0.08 + 0.08 * floor(hash12(vec2(floor(angWrap * 8.0), 1.0)) * 3.0) * 0.5;
+      // Iconic distant 5-tier pagoda / tower spire aligned cleanly near East (angle ~ 0.0)
+      float spireDx = abs(angWrap - 0.03);
+      float spireH = 0.34 * smoothstep(0.055, 0.006, spireDx) + 0.12 * smoothstep(0.09, 0.02, spireDx);
+      float tierNotch = 1.0 - 0.14 * step(0.5, fract(skyT * 28.0)) * step(spireDx, 0.045);
+      float farH = max(farBldg, spireH * tierNotch);
+      float farMask = smoothstep(farH + 0.008, farH - 0.006, skyT);
+      vec3 farCol = vec3(0.026, 0.038, 0.072);
+      // Tiny red beacon at tip of distant spire
+      float beacon = smoothstep(0.014, 0.003, length(vec2((angWrap - 0.03) * 1.4, skyT - 0.34))) * (0.55 + 0.45 * sin(t * 3.5));
+      nightSky = mix(nightSky, farCol, farMask * 0.88);
+      nightSky += vec3(1.0, 0.22, 0.16) * beacon * 0.95;
+
+      // Layer 2 (mid): Closer dark machiya stepped rooftops + tiny warm distant apartment windows
+      float midCell = floor(angWrap * 13.0);
+      float midU = fract(angWrap * 13.0);
+      float midH = 0.06 + 0.10 * hash12(vec2(midCell, 7.3)) + 0.025 * smoothstep(0.35, 0.0, abs(midU - 0.5));
+      float midMask = smoothstep(midH + 0.007, midH - 0.005, skyT);
+      vec3 midCol = vec3(0.016, 0.022, 0.042);
+      // Tiny warm glowing distant windows scattered on mid skyline
+      vec2 winG = vec2(angWrap * 62.0, skyT * 58.0);
+      vec2 winId = floor(winG);
+      vec2 winF = fract(winG);
+      float winOn = step(0.84, hash12(winId)) * step(0.28, winF.x) * step(winF.x, 0.72) * step(0.30, winF.y) * step(winF.y, 0.72);
+      midCol += vec3(0.95, 0.62, 0.24) * winOn * (0.45 + 0.55 * lightAmt) * step(skyT, midH - 0.02);
+      nightSky = mix(nightSky, midCol, midMask * 0.94);
+
+      // Layer 3 (near): Crisp sagging overhead Tokyo utility power lines across the sky strip!
+      float cable = 0.0;
+      for (int c = 0; c < 3; c++) {
+        float fc = float(c);
+        float cSpan = fract(angWrap * (1.8 + fc * 0.35) + fc * 0.31) - 0.5;
+        float sagY = 0.26 + fc * 0.095 - (0.065 + fc * 0.015) * (1.0 - 4.0 * cSpan * cSpan);
+        cable = max(cable, smoothstep(0.0042, 0.0012, abs(skyT - sagY)));
+      }
+      nightSky = mix(nightSky, vec3(0.010, 0.013, 0.024), cable * 0.82);
+
+      return mix(rawSky, nightSky, fogAmt);
+    }
+
+    vec3 evalRainStreaks(vec2 uv, float t, float lightAmt, vec3 localGlow) {
+      if (lightAmt <= 0.001) return vec3(0.0);
+      float rain = 0.0;
+      for (int layer = 0; layer < 3; layer++) {
+        float fl = float(layer);
+        float scaleX = 68.0 + fl * 44.0;
+        float scaleY = 7.5 + fl * 3.8;
+        float speed = 3.1 + fl * 1.25;
+        vec2 p = vec2(uv.x * scaleX + uv.y * (5.2 + fl * 1.6), uv.y * scaleY + t * speed);
+        vec2 id = floor(p);
+        vec2 f = fract(p);
+        float rnd = hash12(id + fl * 37.0);
+        if (rnd > 0.72) {
+          float xOff = (hash12(id * 1.7 + 9.1) - 0.5) * 0.62 + 0.5;
+          float streakX = smoothstep(0.052, 0.008, abs(f.x - xOff));
+          float streakY = smoothstep(0.05, 0.38, f.y) * smoothstep(0.95, 0.58, f.y);
+          rain += streakX * streakY * (0.34 - fl * 0.07);
+        }
+      }
+      vec3 rainCol = mix(vec3(0.45, 0.62, 0.88), vec3(1.0, 0.80, 0.46), clamp(length(localGlow) * 0.50, 0.0, 0.88));
+      return rainCol * rain * lightAmt * 0.50;
+    }
+
+    vec3 acesFilm(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+
+    void main() {
+      if (vUv.y < uSplitBottom) {
+        fragColor = vec4(0.035, 0.045, 0.075, 1.0);
+        return;
+      }
+
+      vec2 uv = vec2(vUv.x, (vUv.y - uSplitBottom) / max(0.001, 1.0 - uSplitBottom));
+
+      bool isRawSide = (uRawSplitX > 0.001 && uv.x < uRawSplitX);
+      float fogAmt = isRawSide ? 0.0 : uFog;
+      float puddleAmt = isRawSide ? 0.0 : uPuddles;
+      float lightAmt = isRawSide ? 0.0 : uLightsRain;
+
+      float camX = uv.x * 2.0 - 1.0;
+      vec2 rayDir = uCamDir + uCamPlane * camX;
+
+      ivec2 mapCell = ivec2(floor(uCamPos));
+      vec2 deltaDist = abs(1.0 / (rayDir + vec2(1e-6)));
+      ivec2 stepDir;
+      vec2 sideDist;
+
+      if (rayDir.x < 0.0) {
+        stepDir.x = -1;
+        sideDist.x = (uCamPos.x - float(mapCell.x)) * deltaDist.x;
+      } else {
+        stepDir.x = 1;
+        sideDist.x = (float(mapCell.x) + 1.0 - uCamPos.x) * deltaDist.x;
+      }
+      if (rayDir.y < 0.0) {
+        stepDir.y = -1;
+        sideDist.y = (uCamPos.y - float(mapCell.y)) * deltaDist.y;
+      } else {
+        stepDir.y = 1;
+        sideDist.y = (float(mapCell.y) + 1.0 - uCamPos.y) * deltaDist.y;
+      }
+
+      int hitTile = 1;
+      float side = 0.0;
+      for (int i = 0; i < 36; i++) {
+        if (sideDist.x < sideDist.y) {
+          sideDist.x += deltaDist.x;
+          mapCell.x += stepDir.x;
+          side = 0.0;
+        } else {
+          sideDist.y += deltaDist.y;
+          mapCell.y += stepDir.y;
+          side = 1.0;
+        }
+        int cellVal = sampleMap(mapCell);
+        if (cellVal > 0) {
+          hitTile = cellVal;
+          break;
+        }
+      }
+
+      float perpDist = (side < 0.5) ? (sideDist.x - deltaDist.x) : (sideDist.y - deltaDist.y);
+      perpDist = max(perpDist, 0.08);
+
+      vec2 hitPos = uCamPos + rayDir * perpDist;
+      float wallU = (side < 0.5) ? fract(hitPos.y) : fract(hitPos.x);
+
+      float vpAspect = (uRes.x / (uRes.y * max(0.2, 1.0 - uSplitBottom)));
+      float projScale = 1.18 * vpAspect;
+      float horizonY = 0.50 + uCamPitch;
+
+      float wallH = projScale / perpDist;
+      float wallTop = horizonY + wallH * 0.58;
+      float wallBot = horizonY - wallH * 0.42;
+
+      vec3 fogColor = vec3(0.032, 0.050, 0.095);
+      vec3 col = vec3(0.0);
+
+      if (uv.y >= wallTop) {
+        float skyT = clamp((uv.y - horizonY) / max(0.05, 1.0 - horizonY), 0.0, 1.0);
+        float angle = atan(rayDir.y, rayDir.x);
+        col = evalParallaxSky(angle, skyT, uTime, fogAmt, lightAmt);
+      } else if (uv.y >= wallBot) {
+        float wallV = clamp((wallTop - uv.y) / max(0.001, wallTop - wallBot), 0.0, 1.0);
+        vec3 albedo, emissive;
+        float gloss;
+        evalWallMaterial(hitTile, vec2(wallU, wallV), side, uTime, max(puddleAmt * 0.5, lightAmt), albedo, emissive, gloss);
+
+        float baseAmb = mix(1.05, 0.34, fogAmt);
+        vec3 dynLight = evalLanternLight(hitPos, lightAmt);
+        float spec = pow(clamp(1.0 - abs(wallV - 0.48) * 1.4, 0.0, 1.0), 2.0) * gloss * lightAmt;
+        vec3 lit = albedo * (vec3(baseAmb) + dynLight * 1.25) + dynLight * spec * 0.28 + emissive;
+
+        float fogFactor = exp(-perpDist * 0.22);
+        col = mix(lit, mix(fogColor, lit, fogFactor), fogAmt);
+      } else {
+        // ---- FLOOR: MATTE DAMP COBBLES + IRREGULAR ORGANIC PUDDLE MASK ----
+        float rowDist = (0.42 * projScale) / max(0.004, horizonY - uv.y);
+        vec2 floorPos = uCamPos + rayDir * rowDist;
+
+        vec2 rawGrid = abs(fract(floorPos * 2.0) - 0.5);
+        float rawLine = smoothstep(0.46, 0.49, max(rawGrid.x, rawGrid.y));
+        vec3 rawFloor = mix(vec3(0.24, 0.25, 0.29), vec3(0.16, 0.17, 0.20), rawLine);
+        rawFloor *= clamp(1.15 - rowDist * 0.06, 0.35, 1.0);
+
+        // Matte damp stone pavers
+        vec2 cobUV = floorPos * vec2(3.2, 5.2);
+        float cobRow = floor(cobUV.y);
+        vec2 cCell = fract(vec2(cobUV.x + mod(cobRow, 2.0) * 0.5, cobUV.y));
+        float cobEdge = smoothstep(0.0, 0.12, cCell.x) * smoothstep(1.0, 0.88, cCell.x) *
+                        smoothstep(0.0, 0.15, cCell.y) * smoothstep(1.0, 0.85, cCell.y);
+        float cobVar = hash12(floor(vec2(cobUV.x + mod(cobRow, 2.0) * 0.5, cobUV.y)));
+        float stoneGrain = noise2D(floorPos * 24.0) * 0.15;
+        vec3 dryStone = mix(vec3(0.062, 0.072, 0.098), vec3(0.135, 0.150, 0.185), cobVar + stoneGrain) * (0.42 + 0.58 * cobEdge);
+
+        // HIGH-CONTRAST IRREGULAR PUDDLE MASK (breaks the flat ice-rink look!)
+        // Dry matte cobbles stay rough stone; puddles pool organically along the worn alley center
+        float pMacro = fbm(floorPos * vec2(0.55, 0.85) + vec2(1.7, 3.9));
+        float pDetail = fbm(floorPos * 2.1 + vec2(6.2, 1.1));
+        float centerWear = 1.0 - smoothstep(0.4, 1.45, abs(floorPos.y - 3.5));
+        float puddleField = pMacro * 0.72 + pDetail * 0.28 + centerWear * 0.12;
+        float puddleMask = smoothstep(0.50, 0.60, puddleField);
+        float puddleEdgeRim = smoothstep(0.47, 0.53, puddleField) * (1.0 - smoothstep(0.54, 0.62, puddleField));
+
+        // Raindrop ripple rings appear STRICTLY INSIDE PUDDLES
+        vec2 dropCell = floor(floorPos * 2.6);
+        vec2 dropLocal = fract(floorPos * 2.6) - 0.5;
+        float dropSeed = hash12(dropCell);
+        float dropPhase = fract(uTime * 0.95 + dropSeed * 6.283);
+        float ringD = abs(length(dropLocal) - dropPhase * 0.44);
+        float rippleRing = smoothstep(0.042, 0.008, ringD) * (1.0 - dropPhase) * puddleMask;
+
+        float rip = sin(uv.y * 145.0 - uTime * 5.2 + floorPos.x * 8.0) * 0.011
+                  + sin(uv.y * 78.0 + uTime * 3.8 - floorPos.y * 7.0) * 0.008
+                  + rippleRing * 0.028;
+
+        // Zero-extra-ray inverted wall strip reflection
+        float reflWallV = clamp(1.0 - (wallBot - uv.y) / max(0.001, wallTop - wallBot), 0.0, 1.0);
+        float reflInWall = step(0.0, (wallBot - uv.y)) * smoothstep(1.0, 0.02, (wallBot - uv.y) / max(0.001, wallTop - wallBot));
+        vec3 rAlb, rEmi;
+        float rGloss;
+        evalWallMaterial(hitTile, vec2(wallU + rip, reflWallV), side, uTime, 1.0, rAlb, rEmi, rGloss);
+        vec3 rDyn = evalLanternLight(hitPos, lightAmt);
+        vec3 reflCol = (rAlb * (vec3(0.58) + rDyn * 1.25) + rEmi * 1.55) * reflInWall;
+        vec3 reflSky = vec3(0.055, 0.088, 0.175) + vec3(0.12, 0.065, 0.030) * lightAmt;
+        reflCol = mix(reflSky, reflCol, reflInWall);
+
+        // Mirrored hanging lanterns inside puddles
+        vec2 mirUv = vec2(uv.x + rip * 0.55, 2.0 * wallBot - uv.y);
+        vec4 mirLant = evalLanternsAt(mirUv, perpDist, horizonY, projScale, uTime, lightAmt, true);
+        reflCol = mix(reflCol, mirLant.rgb, clamp(mirLant.a, 0.0, 1.0)) + mirLant.rgb * (1.0 - mirLant.a) * 0.96;
+
+        // Matte dry cobbles get warm diffuse lantern spill + dark damp puddle edge rim;
+        // ONLY puddles get crisp Fresnel mirror reflection!
+        vec3 floorDyn = evalLanternLight(floorPos, lightAmt);
+        vec3 matteFloor = dryStone * (vec3(0.55) + floorDyn * 1.35) * (1.0 - puddleEdgeRim * 0.35);
+        float fresnel = clamp(0.45 + 0.55 * pow(1.0 - clamp((horizonY - uv.y) * 1.9, 0.0, 1.0), 1.4), 0.0, 1.0);
+        vec3 puddleSurface = mix(matteFloor * 0.55, reflCol, fresnel * 0.92);
+        puddleSurface += vec3(0.42, 0.56, 0.78) * rippleRing * 0.62 * (0.55 + 0.45 * lightAmt);
+
+        vec3 wetFloor = mix(matteFloor, puddleSurface, puddleMask);
+
+        float floorFog = exp(-rowDist * 0.22);
+        vec3 foggedRaw = mix(rawFloor, mix(fogColor, rawFloor * 0.50, floorFog), fogAmt);
+        vec3 foggedWet = mix(fogColor, wetFloor, floorFog);
+        col = mix(foggedRaw, foggedWet, puddleAmt);
+      }
+
+      // ---- HANGING LANTERNS & LIVING DETAILS (Z-BUFFERED AGAINST perpDist) ----
+      if (uv.y >= wallBot) {
+        vec4 lant = evalLanternsAt(uv, perpDist, horizonY, projScale, uTime, lightAmt, false);
+        col = mix(col, lant.rgb, clamp(lant.a, 0.0, 1.0));
+        col += lant.rgb * (1.0 - lant.a);
+      }
+
+      vec4 living = evalLivingDetails(uv, perpDist, horizonY, projScale, uTime, lightAmt, fogAmt);
+      col = mix(col, living.rgb, clamp(living.a, 0.0, 1.0));
+      col += living.rgb * (1.0 - living.a);
+
+      // ---- FALLING RAIN & FINE MIST (TRICK 3) ----
+      vec3 localGlow = evalLanternLight(uCamPos + uCamDir * 1.6, lightAmt);
+      col += evalRainStreaks(uv, uTime, lightAmt, localGlow);
+      float floorMist = exp(-abs(uv.y - (horizonY - 0.14)) * 6.5) * 0.08 * lightAmt;
+      col += mix(vec3(0.18, 0.28, 0.48), vec3(0.85, 0.48, 0.18), 0.45) * floorMist;
+
+      vec3 toned = acesFilm(col * 1.18);
+      toned = pow(toned, vec3(1.0 / 1.06));
+      float vig = 1.0 - 0.24 * dot((uv - 0.5) * vec2(1.0, 0.85), (uv - 0.5) * vec2(1.0, 0.85));
+      toned *= mix(1.0, vig, max(fogAmt, lightAmt));
+
+      vec3 rawOut = clamp(col, 0.0, 1.0);
+      vec3 finalCol = mix(rawOut, toned, max(fogAmt, max(puddleAmt, lightAmt)));
+
+      if (uHeroRayU >= 0.0) {
+        float dx = abs(uv.x - uHeroRayU);
+        float band = smoothstep(0.0085, 0.0018, dx);
+        float core = smoothstep(0.0022, 0.0004, dx);
+        finalCol = mix(finalCol, vec3(0.32, 0.94, 1.0), band * 0.42);
+        finalCol += vec3(0.65, 0.98, 1.0) * core * 0.55;
+      }
+
+      if (uRawSplitX > 0.005 && uRawSplitX < 0.995) {
+        float wdx = abs(uv.x - uRawSplitX);
+        float line = smoothstep(0.0038, 0.0010, wdx);
+        float glow = smoothstep(0.022, 0.002, wdx) * 0.28;
+        finalCol += vec3(1.0, 0.86, 0.54) * glow;
+        finalCol = mix(finalCol, vec3(1.0, 0.96, 0.86), line);
+      }
+
+      fragColor = vec4(finalCol, 1.0);
+    }`;
+
+    function compileShader(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh) || 'Shader compile error');
+      }
+      return sh;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS_SRC));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS_SRC));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      window.__ERROR__ = gl.getProgramInfoLog(prog) || 'Program link error';
+      return;
+    }
+    gl.useProgram(prog);
+
+    const U = {};
+    [
+      'uMap', 'uRes', 'uTime', 'uCamPos', 'uCamDir', 'uCamPlane', 'uCamPitch',
+      'uFog', 'uPuddles', 'uLightsRain', 'uRawSplitX', 'uSplitBottom', 'uHeroRayU',
+      'uOtterPos', 'uSteamPos',
+    ].forEach((name) => (U[name] = gl.getUniformLocation(prog, name)));
+    const uLanternLoc = gl.getUniformLocation(prog, 'uLanterns');
+
+    const flatLanterns = new Float32Array(8 * 4);
+    for (let i = 0; i < 8; i++) {
+      flatLanterns[i * 4 + 0] = LANTERNS[i][0];
+      flatLanterns[i * 4 + 1] = LANTERNS[i][1];
+      flatLanterns[i * 4 + 2] = LANTERNS[i][2];
+      flatLanterns[i * 4 + 3] = LANTERNS[i][3];
+    }
+
+    // =========================================================================
+    // 3. DEAD-STRAIGHT CINEMATIC ALLEY GLIDE (ZERO ROTATION DURING 3-TRICK STACK!)
+    //    Glides smoothly straight East along y = 3.50 from x = 3.10 -> 7.10
+    //    (exact 4.0-tile repeating facade rhythm for a seamless 12s loop!)
+    // =========================================================================
+    function smoothstep(a, b, x) {
+      const v = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return v * v * (3 - 2 * v);
+    }
+
+    function getAutoCamera(t) {
+      const u = ((t % LOOP_DUR) + LOOP_DUR) % LOOP_DUR / LOOP_DUR;
+      // Smooth continuous forward glide x = 3.10 -> 7.10 (exact 4.0-tile architectural period!)
+      // Slightly slower during the 3-trick build (4.7-10.3s) for rock-steady A/B comparison
+      const x = 3.10 + 4.0 * u;
+      const y = 3.50;
+      // Dead-straight angle = 0.0 during Beat 1, Beat 3 (3-trick stack!), and Beat 4!
+      // Tiny gentle gaze peek ONLY during Beat 2 (2D grid proof) so rays visibly fan across numbered cells
+      let angle = 0.0;
+      if (t > 2.25 && t < 4.55) {
+        const peekEnv = smoothstep(2.25, 2.75, t) * (1.0 - smoothstep(4.05, 4.55, t));
+        angle = Math.sin((t - 2.25) * 1.45) * 0.14 * peekEnv;
+      }
+      const pitch = -0.015 + Math.sin(u * Math.PI * 2.0) * 0.006;
+      return { x, y, angle, pitch };
+    }
+
+    function camVectors(angle) {
+      const dirX = Math.cos(angle);
+      const dirY = Math.sin(angle);
+      const fov = 0.66;
+      const planeX = -dirY * fov;
+      const planeY = dirX * fov;
+      return { dirX, dirY, planeX, planeY };
+    }
+
+    // =========================================================================
+    // 4. EXACT JS 2D DDA RAYCASTER (RETURNS EXACT CELL [row][col] & TILE ID)
+    // =========================================================================
+    function castRay2D(camX, camY, rayDirX, rayDirY) {
+      let mapX = Math.floor(camX);
+      let mapY = Math.floor(camY);
+      const deltaX = Math.abs(1 / (rayDirX || 1e-6));
+      const deltaY = Math.abs(1 / (rayDirY || 1e-6));
+      let stepX, stepY, sideDistX, sideDistY;
+
+      if (rayDirX < 0) {
+        stepX = -1;
+        sideDistX = (camX - mapX) * deltaX;
+      } else {
+        stepX = 1;
+        sideDistX = (mapX + 1.0 - camX) * deltaX;
+      }
+      if (rayDirY < 0) {
+        stepY = -1;
+        sideDistY = (camY - mapY) * deltaY;
+      } else {
+        stepY = 1;
+        sideDistY = (mapY + 1.0 - camY) * deltaY;
+      }
+
+      let side = 0;
+      let hitTile = 1;
+      for (let i = 0; i < 36; i++) {
+        if (sideDistX < sideDistY) {
+          sideDistX += deltaX;
+          mapX += stepX;
+          side = 0;
+        } else {
+          sideDistY += deltaY;
+          mapY += stepY;
+          side = 1;
+        }
+        if (mapX < 0 || mapY < 0 || mapX >= MAP_SIZE || mapY >= MAP_SIZE) {
+          hitTile = 1;
+          break;
+        }
+        const v = mapData[mapY * MAP_SIZE + mapX];
+        if (v > 0) {
+          hitTile = v;
+          break;
+        }
+      }
+      const dist = side === 0 ? (sideDistX - deltaX) : (sideDistY - deltaY);
+      return {
+        dist: Math.max(0.08, dist),
+        hitX: camX + rayDirX * dist,
+        hitY: camY + rayDirY * dist,
+        cellX: Math.max(0, Math.min(MAP_SIZE - 1, mapX)),
+        cellY: Math.max(0, Math.min(MAP_SIZE - 1, mapY)),
+        hitTile,
+        side,
+      };
+    }
+
+    // =========================================================================
+    // 5. NUMBERED 16x16 GRID + LIVE CELL[ROW][COL] READOUT + CLEAN TOP PILLS
+    // =========================================================================
+    function drawPill(ctx, prefix, accent, accentColor, cx, cy, fontSize = 28) {
+      ctx.save();
+      ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+      const w1 = prefix ? ctx.measureText(prefix).width : 0;
+      const w2 = accent ? ctx.measureText(accent).width : 0;
+      const padX = 28;
+      const padY = 15;
+      const totalW = w1 + w2 + padX * 2;
+      const totalH = fontSize + padY * 2;
+      const x = cx - totalW * 0.5;
+      const y = cy - totalH * 0.5;
+
+      ctx.fillStyle = 'rgba(8, 12, 22, 0.80)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, totalW, totalH, totalH * 0.5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      if (prefix) {
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillText(prefix, x + padX, cy + 1);
+      }
+      if (accent) {
+        ctx.fillStyle = accentColor || '#fbbf24';
+        ctx.fillText(accent, x + padX + w1, cy + 1);
+      }
+      ctx.restore();
+    }
+
+    function drawWipeTag(ctx, label, x, y, alignRight, accent) {
+      ctx.save();
+      ctx.font = '700 23px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+      const tw = ctx.measureText(label).width;
+      const pw = tw + 26;
+      const ph = 42;
+      const bx = alignRight ? (x - pw - 14) : (x + 14);
+      const by = y - ph * 0.5;
+
+      ctx.fillStyle = 'rgba(8, 12, 22, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, pw, ph, 21);
+      ctx.fill();
+      ctx.strokeStyle = accent ? 'rgba(251, 191, 36, 0.68)' : 'rgba(255, 255, 255, 0.26)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = accent ? '#fde68a' : '#e2e8f0';
+      ctx.fillText(label, bx + 13, y + 1);
+      ctx.restore();
+    }
+
+    function drawNumberedGrid(ctx, gx, gy, gridSize, cam, vecs, heroRayU, compact = false) {
+      const cell = gridSize / MAP_SIZE;
+      let heroHit = null;
+      if (heroRayU >= 0) {
+        const cx = heroRayU * 2.0 - 1.0;
+        heroHit = castRay2D(cam.x, cam.y, vecs.dirX + vecs.planeX * cx, vecs.dirY + vecs.planeY * cx);
+      }
+
+      // Draw all 16x16 cells WITH LITERAL INTEGERS (0, 1, 2, 3, 4, 5)
+      const numFont = Math.max(9, Math.round(cell * 0.52));
+      ctx.font = `700 ${numFont}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let my = 0; my < MAP_SIZE; my++) {
+        for (let mx = 0; mx < MAP_SIZE; mx++) {
+          const tId = mapData[my * MAP_SIZE + mx];
+          const px = gx + mx * cell;
+          const py = gy + my * cell;
+
+          ctx.fillStyle = TILE_COLORS[tId] || '#282328';
+          ctx.fillRect(px + 0.8, py + 0.8, cell - 1.6, cell - 1.6);
+
+          if (tId > 0) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + 1.1, py + 1.1, cell - 2.2, cell - 2.2);
+          }
+
+          // Literal integer inside every cell!
+          ctx.fillStyle = TILE_TEXT_COLORS[tId] || '#e2e8f0';
+          ctx.fillText(String(tId), px + cell * 0.5, py + cell * 0.53);
+        }
+      }
+
+      // Highlight the exact cell hit by the cyan hero ray!
+      if (heroHit) {
+        const hx = gx + heroHit.cellX * cell;
+        const hy = gy + heroHit.cellY * cell;
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 246, 255, 0.28)';
+        ctx.fillRect(hx + 0.5, hy + 0.5, cell - 1, cell - 1);
+        ctx.strokeStyle = '#38f6ff';
+        ctx.lineWidth = 3.0;
+        ctx.strokeRect(hx + 1.0, hy + 1.0, cell - 2, cell - 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${numFont + 2}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillText(String(heroHit.hitTile), hx + cell * 0.5, hy + cell * 0.53);
+        ctx.restore();
+      }
+
+      // Subtle glowing lantern dots
+      for (let i = 0; i < LANTERNS.length; i++) {
+        const lx = gx + LANTERNS[i][0] * cell;
+        const ly = gy + LANTERNS[i][1] * cell;
+        const rad = Math.max(2.0, cell * 0.58);
+        const g = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, rad);
+        g.addColorStop(0, 'rgba(255, 210, 110, 0.90)');
+        g.addColorStop(1, 'rgba(255, 130, 30, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Cast & draw live DDA ray fan
+      const camPx = gx + cam.x * cell;
+      const camPy = gy + cam.y * cell;
+      const numRays = compact ? 42 : 72;
+
+      for (let i = 0; i < numRays; i++) {
+        const u = i / (numRays - 1);
+        const cx = u * 2.0 - 1.0;
+        const hit = castRay2D(cam.x, cam.y, vecs.dirX + vecs.planeX * cx, vecs.dirY + vecs.planeY * cx);
+        const hx = gx + hit.hitX * cell;
+        const hy = gy + hit.hitY * cell;
+
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.28)';
+        ctx.lineWidth = compact ? 1.0 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(camPx, camPy);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+        ctx.beginPath();
+        ctx.arc(hx, hy, compact ? 1.4 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Synced Hero Ray laser + hit ring
+      if (heroHit) {
+        const hx = gx + heroHit.hitX * cell;
+        const hy = gy + heroHit.hitY * cell;
+        ctx.strokeStyle = '#38f6ff';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(camPx, camPy);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#38f6ff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 9.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Player camera dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(camPx, camPy, compact ? 4.0 : 6.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#38f6ff';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      return heroHit;
+    }
+
+    function draw2DGridPanel(ctx, cam, vecs, splitBottom, heroRayU, alpha = 1.0, insetRect = null) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      if (insetRect) {
+        const { x: panelX, y: panelY, w: panelW, h: panelH } = insetRect;
+        ctx.fillStyle = 'rgba(7, 10, 18, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(panelX, panelY, panelW, panelH, 18);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.35)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        const gridSize = Math.min(panelW, panelH) - 22;
+        const gx = panelX + (panelW - gridSize) * 0.5;
+        const gy = panelY + (panelH - gridSize) * 0.5;
+        drawNumberedGrid(ctx, gx, gy, gridSize, cam, vecs, -1, true);
+        ctx.restore();
+        return;
+      }
+
+      const splitY = curH * (1.0 - splitBottom);
+      const panelH = curH - splitY;
+
+      const bgGrad = ctx.createLinearGradient(0, splitY, 0, curH);
+      bgGrad.addColorStop(0, '#090d18');
+      bgGrad.addColorStop(1, '#060811');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, splitY, curW, panelH);
+
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, splitY);
+      ctx.lineTo(curW, splitY);
+      ctx.stroke();
+
+      const gridSize = Math.max(48, Math.min(panelH - 64, 520));
+      const gx = (curW - gridSize) * 0.5;
+      const gy = splitY + (panelH - gridSize) * 0.5 + 10;
+
+      const heroHit = drawNumberedGrid(ctx, gx, gy, gridSize, cam, vecs, heroRayU, false);
+
+      // Dotted cyan connector from exact hit point up to the matching 3D column
+      if (heroHit && heroRayU >= 0) {
+        const cell = gridSize / MAP_SIZE;
+        const hx = gx + heroHit.hitX * cell;
+        const hy = gy + heroHit.hitY * cell;
+        const colX = heroRayU * curW;
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(56, 246, 255, 0.58)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(colX, splitY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Live cell[row][col] = N (material) readout badge at top-right of 2D panel!
+        const matName = TILE_NAMES[heroHit.hitTile] || 'wall';
+        const tag = `cell[${heroHit.cellY}][${heroHit.cellX}] = ${heroHit.hitTile} (${matName})`;
+        ctx.save();
+        ctx.font = '700 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const tw = ctx.measureText(tag).width;
+        const bx = curW - tw - 44;
+        const by = splitY + 14;
+        ctx.fillStyle = 'rgba(8, 18, 32, 0.90)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw + 26, 38, 19);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 246, 255, 0.68)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillText(tag, bx + 13, by + 20);
+        ctx.restore();
+      }
+
+      // Clean top-left panel label
+      ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('16×16 NUMBER GRID', 30, splitY + 33);
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 6. 4-BEAT 12.0s CHOREOGRAPHY ENGINE
+    // =========================================================================
+    function renderFrame(cfg) {
+      const {
+        t, cam, fog, puddles, lightsRain, rawSplitX, splitBottom, heroRayU,
+        topPill, showWipeTags, thumbInset,
+      } = cfg;
+
+      const vecs = camVectors(cam.angle);
+
+      gl.viewport(0, 0, curW, curH);
+      gl.useProgram(prog);
+      gl.uniform1i(U.uMap, 0);
+      gl.uniform2f(U.uRes, curW, curH);
+      gl.uniform1f(U.uTime, t);
+      gl.uniform2f(U.uCamPos, cam.x, cam.y);
+      gl.uniform2f(U.uCamDir, vecs.dirX, vecs.dirY);
+      gl.uniform2f(U.uCamPlane, vecs.planeX, vecs.planeY);
+      gl.uniform1f(U.uCamPitch, cam.pitch);
+      gl.uniform1f(U.uFog, fog);
+      gl.uniform1f(U.uPuddles, puddles);
+      gl.uniform1f(U.uLightsRain, lightsRain);
+      gl.uniform1f(U.uRawSplitX, rawSplitX);
+      gl.uniform1f(U.uSplitBottom, splitBottom);
+      gl.uniform1f(U.uHeroRayU, heroRayU);
+      gl.uniform4fv(uLanternLoc, flatLanterns);
+      gl.uniform2f(U.uOtterPos, OTTER_POS[0], OTTER_POS[1]);
+      gl.uniform2f(U.uSteamPos, STEAM_POS[0], STEAM_POS[1]);
+
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      hudCtx.clearRect(0, 0, curW, curH);
+
+      if (splitBottom > 0.02) {
+        draw2DGridPanel(hudCtx, cam, vecs, splitBottom, heroRayU, smoothstep(0.02, 0.14, splitBottom));
+      } else if (thumbInset) {
+        draw2DGridPanel(hudCtx, cam, vecs, 0.0, -1, 1.0, { x: 32, y: curH - 368, w: 336, h: 336 });
+      }
+
+      if (showWipeTags && rawSplitX > 0.16 && rawSplitX < 0.84) {
+        const wx = rawSplitX * curW;
+        drawWipeTag(hudCtx, '1992 DDA', wx, curH * 0.50, true, false);
+        drawWipeTag(hudCtx, '2026 + 3 tricks', wx, curH * 0.50, false, true);
+      }
+
+      if (topPill) {
+        drawPill(hudCtx, topPill[0], topPill[1], topPill[2], curW * 0.5, 58, 28);
+      }
+    }
+
+    function renderAt(tRaw) {
+      const t = ((tRaw % LOOP_DUR) + LOOP_DUR) % LOOP_DUR;
+      const cam = getAutoCamera(t);
+
+      let fog = 1.0;
+      let puddles = 1.0;
+      let lightsRain = 1.0;
+      let rawSplitX = 0.0;
+      let splitBottom = 0.0;
+      let heroRayU = -1.0;
+      let topPill = null;
+      let showWipeTags = false;
+
+      if (t < 2.1) {
+        // BEAT 1: 50/50 split on Frame 0 -> rainy 2026 sweeps right->left to consume 1992 walls
+        if (t < 0.25) {
+          rawSplitX = 0.50;
+          showWipeTags = true;
+        } else if (t < 1.85) {
+          rawSplitX = 0.50 * (1.0 - smoothstep(0.25, 1.85, t));
+          showWipeTags = rawSplitX > 0.14;
+        } else {
+          rawSplitX = 0.0;
+        }
+        topPill = ['0 3D meshes · ', '1 ray per pixel column', '#fde68a'];
+      } else if (t < 4.7) {
+        // BEAT 2: Live 16x16 NUMBERED Grid + Sweeping Cyan Ray + Live cell[r][c] = N readout
+        const openP = smoothstep(2.1, 2.45, t);
+        const closeP = 1.0 - smoothstep(4.35, 4.7, t);
+        splitBottom = 0.44 * openP * closeP;
+        if (t >= 2.45 && t <= 4.35) {
+          heroRayU = 0.08 + 0.84 * smoothstep(2.45, 4.30, t);
+        }
+        topPill = ['1 ray per column on a ', '16×16 grid of numbers', '#67e8f9'];
+      } else if (t < 10.3) {
+        // BEAT 3: Dead-straight locked glide — 100% visual delta on Base -> Fog -> Puddles -> Lanterns & Rain
+        if (t < 5.55) {
+          fog = 0.0; puddles = 0.0; lightsRain = 0.0;
+          topPill = ['Base: ', 'Raw 1992 raycaster', '#cbd5e1'];
+        } else if (t < 6.95) {
+          fog = smoothstep(5.55, 5.95, t);
+          puddles = 0.0; lightsRain = 0.0;
+          topPill = ['+ Trick 1: ', 'Night fog & skyline', '#93c5fd'];
+        } else if (t < 8.65) {
+          fog = 1.0;
+          puddles = smoothstep(6.95, 7.40, t);
+          lightsRain = 0.0;
+          topPill = ['+ Trick 2: ', 'Inverted puddle reflections', '#67e8f9'];
+        } else {
+          fog = 1.0; puddles = 1.0;
+          lightsRain = smoothstep(8.65, 9.10, t);
+          topPill = ['+ Trick 3: ', 'Lantern spill & rain', '#fde68a'];
+        }
+      } else {
+        // BEAT 4: Crisp 1.7s full-glory glide looping cleanly back to Frame 0 (pill safely at TOP!)
+        fog = 1.0; puddles = 1.0; lightsRain = 1.0;
+        topPill = ['0 3D meshes · ', 'pure WebGL2 raycaster', '#fde68a'];
+      }
+
+      renderFrame({
+        t, cam, fog, puddles, lightsRain, rawSplitX, splitBottom, heroRayU,
+        topPill, showWipeTags, thumbInset: false,
+      });
+    }
+
+    function renderThumb() {
+      const t = 0.35;
+      const cam = getAutoCamera(t);
+      renderFrame({
+        t, cam,
+        fog: 1.0, puddles: 1.0, lightsRain: 1.0,
+        rawSplitX: 0.46, splitBottom: 0.0, heroRayU: -1.0,
+        topPill: ['1992 raycaster → ', '2026 rainy alley', '#fde68a'],
+        showWipeTags: true,
+        thumbInset: true,
+      });
+    }
+
+    function getCompositedDataUrl() {
+      const comp = document.createElement('canvas');
+      comp.width = curW;
+      comp.height = curH;
+      const cctx = comp.getContext('2d');
+      cctx.drawImage(glCanvas, 0, 0, curW, curH);
+      cctx.drawImage(hudCanvas, 0, 0, curW, curH);
+      return comp.toDataURL('image/png');
+    }
+
+    window.renderAt = renderAt;
+    window.renderThumb = renderThumb;
+    window.getCompositedDataUrl = getCompositedDataUrl;
+
+    renderAt(0.0);
+    window.__READY__ = true;
+
+    // =========================================================================
+    // 7. INTERACTIVE BROWSER TOY (DESKTOP + MOBILE, CLICKABLE 16x16 NUMBER GRID)
+    // =========================================================================
+    if (!IS_HEADLESS) {
+      const miniCanvas = document.getElementById('mini-grid-canvas');
+      const miniCtx = miniCanvas.getContext('2d');
+
+      function handleResize() {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        curW = Math.max(320, Math.round(window.innerWidth * dpr));
+        curH = Math.max(320, Math.round(window.innerHeight * dpr));
+        glCanvas.width = curW;
+        glCanvas.height = curH;
+        hudCanvas.width = curW;
+        hudCanvas.height = curH;
+      }
+      window.addEventListener('resize', handleResize);
+      handleResize();
+
+      const state = {
+        auto: false,
+        fog: true,
+        puddles: true,
+        lights: true,
+        cam: { x: 4.5, y: 3.5, angle: 0.0, pitch: -0.015 },
+        keys: {},
+        dragging: false,
+        lastX: 0,
+      };
+
+      const btnFog = document.getElementById('btn-fog');
+      const btnPuddles = document.getElementById('btn-puddles');
+      const btnLights = document.getElementById('btn-lights');
+      const btnAuto = document.getElementById('btn-auto');
+
+      function syncBtn(btn, on) {
+        btn.classList.toggle('active', on);
+        btn.querySelector('.box').textContent = on ? '✓' : '';
+      }
+      function syncAll() {
+        syncBtn(btnFog, state.fog);
+        syncBtn(btnPuddles, state.puddles);
+        syncBtn(btnLights, state.lights);
+        syncBtn(btnAuto, state.auto);
+      }
+      syncAll();
+
+      btnFog.onclick = () => { state.fog = !state.fog; syncAll(); };
+      btnPuddles.onclick = () => { state.puddles = !state.puddles; syncAll(); };
+      btnLights.onclick = () => { state.lights = !state.lights; syncAll(); };
+      btnAuto.onclick = () => { state.auto = !state.auto; syncAll(); };
+
+      // Click/tap any cell in the 16x16 corner mini-grid to cycle 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 0!
+      miniCanvas.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const rect = miniCanvas.getBoundingClientRect();
+        const mx = Math.floor(((e.clientX - rect.left) / rect.width) * MAP_SIZE);
+        const my = Math.floor(((e.clientY - rect.top) / rect.height) * MAP_SIZE);
+        if (mx > 0 && my > 0 && mx < MAP_SIZE - 1 && my < MAP_SIZE - 1) {
+          // Don't trap the camera inside a newly placed wall
+          if (Math.floor(state.cam.x) === mx && Math.floor(state.cam.y) === my) return;
+          const idx = my * MAP_SIZE + mx;
+          mapData[idx] = (mapData[idx] + 1) % 6;
+          uploadMapTexture();
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+          state.auto = false;
+          syncAll();
+        }
+        state.keys[e.code] = true;
+      });
+      window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
+
+      hudCanvas.addEventListener('pointerdown', (e) => {
+        state.auto = false;
+        syncAll();
+        state.dragging = true;
+        state.lastX = e.clientX;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastX;
+        state.lastX = e.clientX;
+        state.cam.angle += dx * 0.0055;
+      });
+      window.addEventListener('pointerup', () => { state.dragging = false; });
+
+      let prev = performance.now();
+      const start = prev;
+      function loop(now) {
+        const dt = Math.min(0.05, (now - prev) / 1000);
+        prev = now;
+        const elapsed = (now - start) / 1000;
+
+        if (state.auto) {
+          state.cam = getAutoCamera(elapsed % LOOP_DUR);
+        } else {
+          const speed = 2.8 * dt;
+          const rotSpeed = 2.0 * dt;
+          if (state.keys.ArrowLeft || state.keys.KeyQ) state.cam.angle -= rotSpeed;
+          if (state.keys.ArrowRight || state.keys.KeyE) state.cam.angle += rotSpeed;
+          const dx = Math.cos(state.cam.angle);
+          const dy = Math.sin(state.cam.angle);
+          let nx = state.cam.x;
+          let ny = state.cam.y;
+          if (state.keys.KeyW || state.keys.ArrowUp) { nx += dx * speed; ny += dy * speed; }
+          if (state.keys.KeyS || state.keys.ArrowDown) { nx -= dx * speed; ny -= dy * speed; }
+          if (state.keys.KeyA) { nx += dy * speed * 0.8; ny -= dx * speed * 0.8; }
+          if (state.keys.KeyD) { nx -= dy * speed * 0.8; ny += dx * speed * 0.8; }
+          if (mapData[Math.floor(state.cam.y) * MAP_SIZE + Math.floor(nx)] === 0) state.cam.x = nx;
+          if (mapData[Math.floor(ny) * MAP_SIZE + Math.floor(state.cam.x)] === 0) state.cam.y = ny;
+        }
+
+        renderFrame({
+          t: elapsed,
+          cam: state.cam,
+          fog: state.fog ? 1.0 : 0.0,
+          puddles: state.puddles ? 1.0 : 0.0,
+          lightsRain: state.lights ? 1.0 : 0.0,
+          rawSplitX: 0.0,
+          splitBottom: 0.0,
+          heroRayU: -1.0,
+          topPill: null,
+          showWipeTags: false,
+          thumbInset: false,
+        });
+
+        // Redraw live numbered 16x16 corner mini-grid
+        miniCtx.clearRect(0, 0, 256, 256);
+        miniCtx.fillStyle = '#070a12';
+        miniCtx.fillRect(0, 0, 256, 256);
+        drawNumberedGrid(miniCtx, 4, 4, 248, state.cam, camVectors(state.cam.angle), -1, true);
+
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+  })();
+  </script>
+</body>
+</html>
